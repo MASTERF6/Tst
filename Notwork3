@@ -25,7 +25,8 @@ local function partOf(o)
 end
 local function matches(n)
     if query == "" then return true end
-    n, q = string.lower(n), string.lower(query)
+    n = string.lower(n)
+    local q = string.lower(query)
     if string.find(n, q, 1, true) then return true end
     for w in string.gmatch(q, "%S+") do if not string.find(n, w, 1, true) then return false end end
     return true
@@ -142,7 +143,7 @@ local modeBtn=smallAction("MODEL",0,0,94,Color3.fromRGB(55,100,150))
 local allBtn=smallAction("SEMUA",98,0,94,Color3.fromRGB(40,110,70))
 local autoBtn=smallAction("AUTO: ON",0,25,94,Color3.fromRGB(40,110,70))
 local lineBtn=smallAction("LINE: ON",98,25,94,Color3.fromRGB(40,110,70))
-local dexBtn=action(pe,"DEX SEARCH: OFF",50,Color3.fromRGB(85,75,125))
+local dexBtn=action(pe,"ALL INSTANCE: ON",50,Color3.fromRGB(85,75,125))
 local search=Instance.new("TextBox"); search.Size=UDim2.new(1,0,0,22); search.Position=UDim2.fromOffset(0,77)
 search.BackgroundColor3=Color3.fromRGB(35,38,48); search.PlaceholderText="Cari folder / model / nama / path..."
 search.Text=""; search.TextColor3=Color3.new(1,1,1); search.Font=Enum.Font.Gotham
@@ -255,7 +256,8 @@ local function rebuild()
     elseif #results>100 then
         say("Menampilkan "..count.." dari "..#results.." hasil")
     end
-endlocal function moveSelected(tween)
+end
+local function moveSelected(tween)
     local p=partOf(selected); local ch=LP.Character; local root=ch and ch:FindFirstChild("HumanoidRootPart")
     if not p or not root then say("Pilih target yang memiliki posisi"); return end
     if activeTween then pcall(function() activeTween:Cancel() end); activeTween=nil end
@@ -284,7 +286,6 @@ lineBtn.Activated:Connect(function()
     linesOn=not linesOn; lineBtn.Text="LINE: "..(linesOn and "ON" or "OFF")
     for _,d in pairs(esp) do d.line.Visible=linesOn end
 end)
-scanBtn.Activated:Connect(function() rebuild(); refresh(); say("Scan selesai") end)
 search:GetPropertyChangedSignal("Text"):Connect(function() query=search.Text; rebuild(); refresh() end)
 tpBtn.Activated:Connect(function() moveSelected(false) end)
 tweenBtn.Activated:Connect(function() moveSelected(true) end)
