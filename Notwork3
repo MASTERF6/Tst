@@ -244,10 +244,10 @@ local function rebuild()
     rebuildToken += 1
     local myToken = rebuildToken
     local searchText = search.Text
-    if dexEnabled and not indexReady then
-        say(indexBuilding and "Menyiapkan index... pencarian berjalan di background" or "Memindai Workspace bertahap...")
+    if not indexReady then
+        say(indexBuilding and "Menyiapkan daftar folder dan isi Workspace..." or "Memindai folder dan isi Workspace bertahap...")
         startIndexBuild(function()
-            if myToken == rebuildToken and dexEnabled then rebuild() end
+            if myToken == rebuildToken then rebuild() end
         end)
         return
     end
@@ -258,13 +258,9 @@ local function rebuild()
 
     local results, processed = {}, 0
     local source = {}
-    if dexEnabled then
-        for o in pairs(dexIndex) do source[#source+1] = o end
-    else
-        for o,isMarked in pairs(marked) do
-            if isMarked then source[#source+1] = o end
-        end
-    end
+    -- Mode MARKED tetap menampilkan seluruh folder dan isinya.
+    -- Status marked hanya menentukan objek mana yang diberi ESP.
+    for o in pairs(dexIndex) do source[#source+1] = o end
 
     for i=1,#source do
         if myToken ~= rebuildToken then return end
@@ -343,11 +339,11 @@ dexBtn.Activated:Connect(function()
     dexBtn.Text=dexEnabled and "ALL INSTANCE: ON" or "ALL INSTANCE: OFF"
     selected=nil; clearAll()
     if dexEnabled then
-        say("Mode semua Instance aktif - index dibuat bertahap")
+        say("Mode semua Instance aktif")
     else
         rebuild()
         refresh()
-        say("Mode MARKED aktif")
+        say("Mode MARKED: semua folder tampil, ESP hanya untuk yang ditandai")
     end
     if dexEnabled then rebuild() end
 end)
