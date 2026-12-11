@@ -7,7 +7,6 @@ local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local LP = Players.LocalPlayer
 
--- Aman untuk performa: ESP mulai dari MARKED saja, bukan semua target.
 local mode, allTargets, autoRefresh, antiPause, linesOn = "Model", false, true, false, true
 local query, marked, esp, selected = "", {}, {}, nil
 local fps = {LowGFX=false, NoShadows=false, NoParticles=false, NoFog=false, Fullbright=false}
@@ -32,38 +31,59 @@ local function matches(n)
     for w in string.gmatch(q, "%S+") do if not string.find(n, w, 1, true) then return false end end
     return true
 end
+-- Index dibuat bertahap di background agar tidak menahan frame Roblox.
+local dexEnabled, dexIndex = false, {}
+local indexReady, indexBuilding = false, false
+local function indexAdd(o) dexIndex[o] = true end
+local function indexRemove(o) dexIndex[o] = nil end
+workspace.DescendantAdded:Connect(indexAdd)
+workspace.DescendantRemoving:Connect(indexRemove)
+
+local function startIndexBuild(onDone)
+    if indexReady then if onDone then onDone() end; return end
+    if indexBuilding then return end
+    indexBuilding = true
+    task.spawn(function()
+        local queue = {workspace}
+        local head, processed = 1, 0
+        while head <= #queue do
+            local obj = queue[head]
+            head += 1
+            if obj ~= workspace then dexIndex[obj] = true end
+            local ok, children = pcall(function() return obj:GetChildren() end)
+            if ok then
+                for i=1,#children do queue[#queue+1] = children[i] end
+            end
+            processed += 1
+            if processed % 120 == 0 then task.wait() end
+        end
+        indexReady, indexBuilding = true, false
+        if onDone then onDone() end
+    end)
+end
+
 local function candidates()
     local t = {}
-    -- MARKED mode tidak memindai seluruh Workspace setiap refresh.
-    if not allTargets then
-        for o,isMarked in pairs(marked) do
-            if isMarked and o and o.Parent then
+    if allTargets then
+        for o in pairs(dexIndex) do
+            if o and o.Parent then
                 if mode == "Bot" then
                     if o:IsA("Model") and bot(o) then table.insert(t,o) end
                 elseif o:IsA("Model") and not Players:GetPlayerFromCharacter(o) and not bot(o)
-                    and o:FindFirstChildWhichIsA("BasePart",true) then
-                    table.insert(t,o)
-                end
+                    and o:FindFirstChildWhichIsA("BasePart",true) then table.insert(t,o) end
             end
         end
-        return t
-    end
-    for _,o in ipairs(workspace:GetDescendants()) do
-        if mode == "Bot" then
-            if o:IsA("Model") and bot(o) then table.insert(t,o) end
-        elseif o:IsA("Model") and not Players:GetPlayerFromCharacter(o) and not bot(o)
-            and o:FindFirstChildWhichIsA("BasePart",true) then table.insert(t,o) end
+    else
+        for o,isMarked in pairs(marked) do
+            if isMarked and o and o.Parent and o:IsA("Model") then
+                if mode == "Bot" and bot(o) then table.insert(t,o)
+                elseif mode ~= "Bot" and not Players:GetPlayerFromCharacter(o) and not bot(o)
+                    and o:FindFirstChildWhichIsA("BasePart",true) then table.insert(t,o) end
+            end
+        end
     end
     return t
 end
-
--- Cached Explorer-like index: all descendants, with live add/remove updates.
-local dexEnabled, dexIndex = false, {}
-local function indexAdd(o) dexIndex[o] = true end
-local function indexRemove(o) dexIndex[o] = nil end
-for _,o in ipairs(workspace:GetDescendants()) do indexAdd(o) end
-workspace.DescendantAdded:Connect(indexAdd)
-workspace.DescendantRemoving:Connect(indexRemove)
 
 local function normalizeSearch(value)
     value = string.lower(tostring(value or ""))
@@ -219,34 +239,50 @@ local function refresh()
     end
     for o in pairs(esp) do if not seen[o] or not o.Parent then clear(o) end end
 end
+local rebuildToken = 0
 local function rebuild()
+    rebuildToken += 1
+    local myToken = rebuildToken
+    local searchText = search.Text
+    if dexEnabled and not indexReady then
+        say(indexBuilding and "Menyiapkan index... pencarian berjalan di background" or "Memindai Workspace bertahap...")
+        startIndexBuild(function()
+            if myToken == rebuildToken and dexEnabled then rebuild() end
+        end)
+        return
+    end
+
     for _,v in ipairs(list:GetChildren()) do
         if v:IsA("TextButton") then v:Destroy() end
     end
 
-    local results={}
-    local searchText=normalizeSearch(search.Text)
-    -- Saat baru dieksekusi, tampilkan hanya objek MARKED. Pencarian seluruh
-    -- Workspace baru dilakukan setelah pengguna mengetik atau mengaktifkan Dex.
-    if not dexEnabled and searchText=="" then
-        for o,isMarked in pairs(marked) do
-            if isMarked and o and o.Parent then
-                table.insert(results,{obj=o,score=120})
-            end
-        end
+    local results, processed = {}, 0
+    local source = {}
+    if dexEnabled then
+        for o in pairs(dexIndex) do source[#source+1] = o end
     else
-        -- Dex index mencakup seluruh descendant Workspace.
-        for o in pairs(dexIndex) do
-            local commonType = o:IsA("Folder") or o:IsA("Model") or o:IsA("BasePart")
-            if o and o.Parent and (dexEnabled or commonType) then
-                local score=searchScore(o,search.Text)
-                if score>0 then
-                    table.insert(results,{obj=o,score=score})
-                end
-            end
+        for o,isMarked in pairs(marked) do
+            if isMarked then source[#source+1] = o end
         end
     end
 
+    for i=1,#source do
+        if myToken ~= rebuildToken then return end
+        local o = source[i]
+        if o and o.Parent then
+            local commonType = o:IsA("Folder") or o:IsA("Model") or o:IsA("BasePart")
+            if dexEnabled or commonType then
+                local score = searchScore(o,searchText)
+                if score>0 then
+                    results[#results+1] = {obj=o,score=score}
+                end
+            end
+        end
+        processed += 1
+        if processed % 180 == 0 then task.wait() end
+    end
+
+    if myToken ~= rebuildToken then return end
     table.sort(results,function(a,b)
         if a.score==b.score then
             return a.obj:GetFullName():lower()<b.obj:GetFullName():lower()
@@ -256,6 +292,7 @@ local function rebuild()
 
     local count=math.min(#results,100)
     for i=1,count do
+        if myToken ~= rebuildToken then return end
         local o=results[i].obj
         local className=o.ClassName
         local fullPath=o:GetFullName()
@@ -273,8 +310,10 @@ local function rebuild()
             refresh()
             say(className..": "..fullPath)
         end)
+        if i % 20 == 0 then task.wait() end
     end
 
+    if myToken ~= rebuildToken then return end
     list.CanvasSize=UDim2.fromOffset(0,count*25+6)
     if #results==0 then
         say("Tidak ditemukan di Workspace")
@@ -302,8 +341,15 @@ end)
 dexBtn.Activated:Connect(function()
     dexEnabled=not dexEnabled
     dexBtn.Text=dexEnabled and "ALL INSTANCE: ON" or "ALL INSTANCE: OFF"
-    selected=nil; clearAll(); rebuild(); refresh()
-    say(dexEnabled and "Mode semua Instance aktif" or "Mode filter ESP aktif")
+    selected=nil; clearAll()
+    if dexEnabled then
+        say("Mode semua Instance aktif - index dibuat bertahap")
+    else
+        rebuild()
+        refresh()
+        say("Mode MARKED aktif")
+    end
+    if dexEnabled then rebuild() end
 end)
 allBtn.Activated:Connect(function() allTargets=not allTargets; allBtn.Text=allTargets and "SEMUA" or "MARKED"; refresh() end)
 autoBtn.Activated:Connect(function() autoRefresh=not autoRefresh; autoBtn.Text=autoRefresh and "AUTO: ON" or "AUTO: OFF" end)
@@ -311,7 +357,17 @@ lineBtn.Activated:Connect(function()
     linesOn=not linesOn; lineBtn.Text="LINE: "..(linesOn and "ON" or "OFF")
     for _,d in pairs(esp) do d.line.Visible=linesOn end
 end)
-search:GetPropertyChangedSignal("Text"):Connect(function() query=search.Text; rebuild(); refresh() end)
+local searchDebounce = 0
+search:GetPropertyChangedSignal("Text"):Connect(function()
+    query=search.Text
+    searchDebounce += 1
+    local thisSearch = searchDebounce
+    task.delay(0.22,function()
+        if thisSearch ~= searchDebounce then return end
+        rebuild()
+        refresh()
+    end)
+end)
 tpBtn.Activated:Connect(function() moveSelected(false) end)
 tweenBtn.Activated:Connect(function() moveSelected(true) end)
 
