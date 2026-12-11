@@ -351,7 +351,16 @@ dexBtn.Activated:Connect(function()
     end
     if dexEnabled then rebuild() end
 end)
-allBtn.Activated:Connect(function() allTargets=not allTargets; allBtn.Text=allTargets and "SEMUA" or "MARKED"; refresh() end)
+allBtn.Activated:Connect(function()
+    allTargets=not allTargets
+    allBtn.Text=allTargets and "SEMUA" or "MARKED"
+    if allTargets and not indexReady then
+        say("Memuat daftar target bertahap...")
+        startIndexBuild(function() refresh() end)
+    else
+        refresh()
+    end
+end)
 autoBtn.Activated:Connect(function() autoRefresh=not autoRefresh; autoBtn.Text=autoRefresh and "AUTO: ON" or "AUTO: OFF" end)
 lineBtn.Activated:Connect(function()
     linesOn=not linesOn; lineBtn.Text="LINE: "..(linesOn and "ON" or "OFF")
